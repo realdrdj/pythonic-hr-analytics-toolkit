@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id           String             @id @default(cuid())
+  name         String
+  domain       String             @unique
+  createdAt    DateTime           @default(now())
+  users        User[]
+  employees    Employee[]
+  interactions Interaction[]
+  scenarios    Scenario[]
+  metrics      EmployeeMetrics[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String          @id @default(cuid())
+  name           String
+  email          String          @unique
+  passwordHash   String?
+  role           String          @default("viewer") // "admin" or "viewer"
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime        @default(now())
+  accounts       Account[]
+  sessions       Session[]
+  scenarios      Scenario[]
+
+  @@index([organizationId])
+  @@map("users")
+}
+
+model Employee {
+  id             String        @id @default(cuid())
+  externalId     String
+  name           String
+  email          String
+  roleTitle      String
+  department     String
+  location       String
+  hireDate       DateTime
+  managerId      String?
+  manager        Employee?     @relation("ManagerRelation", fields: [managerId], references: [id])
+  subordinates   Employee[]    @relation("ManagerRelation")
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+
+  outgoingInteractions Interaction[] @relation("FromEmployee")
+  incomingInteractions Interaction[] @relation("ToEmployee")
+  metrics          EmployeeMetrics[]
+  scenarioChanges  ScenarioChange[]
+  newManagerAssignments ScenarioChange[] @relation("NewManager")
+
+  @@unique([externalId, organizationId])
+  @@index([organizationId])
+  @@index([managerId])
+  @@map("employees")
+}
+
+model Interaction {
+  id             String       @id @default(cuid())
+  fromEmployeeId String
+  fromEmployee   Employee     @relation("FromEmployee", fields: [fromEmployeeId], references: [id], onDelete: Cascade)
+  toEmployeeId   String
+  toEmployee     Employee     @relation("ToEmployee", fields: [toEmployeeId], references: [id], onDelete: Cascade)
+  interactionCount Float
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([fromEmployeeId, toEmployeeId, organizationId])
+  @@index([organizationId])
+  @@map("interactions")
+}
+
+model Scenario {
+  id             String       @id @default(cuid())
+  name           String
+  description    String?
+  type           String       @default("manager_change")
+  createdByUserId String
+  createdByUser  User         @relation(fields: [createdByUserId], references: [id])
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  changes ScenarioChange[]
+  metrics EmployeeMetrics[]
+
+  @@index([organizationId])
+  @@index([createdByUserId])
+  @@map("scenarios")
+}
+
+model ScenarioChange {
+  id            String     @id @default(cuid())
+  scenarioId    String
+  scenario      Scenario   @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  employeeId    String
+  employee      Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  newManagerId  String
+  newManager    Employee   @relation("NewManager", fields: [newManagerId], references: [id])
+  notes         String?
+
+  @@index([scenarioId])
+  @@index([employeeId])
+  @@map("scenario_changes")
+}
+
+model EmployeeMetrics {
+  id            String      @id @default(cuid())
+  employeeId    String
+  employee      Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  degreeCentrality     Float
+  betweennessCentrality Float
+  interactionLoad      Float
+  churnRiskScore       Float
+  calculatedAt         DateTime @default(now())
+  scenarioId           String?
+  scenario             Scenario?   @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, scenarioId, organizationId])
+  @@index([organizationId])
+  @@index([scenarioId])
+  @@map("employee_metrics")
+}
+
+// NextAuth.js models
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+  oauth_token_secret String?
+  oauth_token        String?
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
